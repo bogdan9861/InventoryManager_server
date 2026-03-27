@@ -8,148 +8,362 @@ datasource db {
 }
 
 model User {
-  id            String            @id @default(uuid())
-  email         String            @unique
-  password      String
-  firstName     String
-  lastName      String
-  role          UserRole          @default(MANAGER)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-  tasks         MaintenanceTask[]
-  notifications Notification[]
+  id                   String                @id @default(cuid())
+  email                String                @unique
+  password             String?
+  fullName             String                @map("full_name")
+  department           String?
+  position             String?
+  phone                String?
+  qrCodeId             String?               @unique @map("qr_code_id")
+  role                 UserRole              @default(engineer)
+  isActive             Boolean               @default(true) @map("is_active")
+  avatarUrl            String?               @map("avatar_url")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+  actions              AuditLog[]
+  notifications        Notification[]
+  reservations         Reservation[]
+  sessions             Session[]
+  issuedByUser         Transaction[]         @relation("IssuedBy")
+  returnedByUser       Transaction[]         @relation("ReturnedBy")
+  issuedDevices        Transaction[]         @relation("IssuedTo")
+  notificationSettings NotificationSettings?
+  backups              Backup[]
+  pushSubscription     PushSubscription?
+
+  @@map("users")
 }
 
-model Product {
-  id                 String                @id @default(uuid())
-  name               String
-  serialNumber       String                @unique
-  description        String?
-  status             ProductStatus         @default(ACTIVE)
-  commissionDate     DateTime
-  totalUsageHours    Float                 @default(0)
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-  imageUrl           String?
-  standartUsageHours Float                 @default(1100)
-  schedules          MaintenanceSchedule[]
-  tasks              MaintenanceTask[]
-  reports            Report[]
+model Session {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  token     String   @db.Text
+  expiresAt DateTime @map("expires_at")
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "sessions_user_id_fkey")
+  @@map("sessions")
 }
 
-model MaintenanceTemplate {
-  id             String                @id @default(uuid())
-  name           String
-  description    String?
-  type           MaintenanceType
-  estimatedHours Float?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  schedules      MaintenanceSchedule[]
+model Device {
+  id              String           @id @default(cuid())
+  sku             String           @unique
+  name            String
+  description     String?
+  category        String
+  subcategory     String?
+  serialNumber    String           @unique @map("serial_number")
+  location        String?
+  status          DeviceStatus     @default(in_stock)
+  price           Decimal?         @db.Decimal(10, 2)
+  calibrationDate DateTime?        @map("calibration_date")
+  calibrationDue  DateTime?        @map("calibration_due")
+  warrantyUntil   DateTime?        @map("warranty_until")
+  manufacturer    String?
+  model           String?
+  imageUrl        String?          @map("image_url")
+  qrCodeUrl       String?          @map("qr_code_url")
+  qrCodeData      String?          @map("qr_code_data")
+  specifications  Json?
+  purchaseDate    DateTime?        @map("purchase_date")
+  supplier        String?
+  invoiceNumber   String?          @map("invoice_number")
+  notes           String?
+  categoryId      String?          @map("category_id")
+  locationId      String?          @map("location_id")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  attachments     Attachment[]
+  actions         AuditLog[]
+  categoryRef     Category?        @relation(fields: [categoryId], references: [id])
+  locationRef     Location?        @relation(fields: [locationId], references: [id])
+  maintenanceLogs MaintenanceLog[]
+  reservations    Reservation[]
+  transactions    Transaction[]
+
+  @@index([sku])
+  @@index([serialNumber])
+  @@index([status])
+  @@index([location])
+  @@index([category])
+  @@index([categoryId], map: "devices_category_id_fkey")
+  @@index([locationId], map: "devices_location_id_fkey")
+  @@map("devices")
 }
 
-model MaintenanceSchedule {
-  id             String              @id @default(uuid())
-  productId      String
-  templateId     String
-  scheduleType   ScheduleType
-  intervalDays   Int?
-  intervalHours  Float?
-  lastExecutedAt DateTime?
-  lastUsageValue Float?
-  isActive       Boolean             @default(true)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  product        Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
-  template       MaintenanceTemplate @relation(fields: [templateId], references: [id])
-  tasks          MaintenanceTask[]
+model Transaction {
+  id                String            @id @default(cuid())
+  deviceId          String            @map("device_id")
+  userId            String            @map("user_id")
+  issuedById        String            @map("issued_by_id")
+  issuedAt          DateTime          @default(now()) @map("issued_at")
+  plannedReturnDate DateTime?         @map("planned_return_date")
+  actualReturnDate  DateTime?         @map("actual_return_date")
+  returnedById      String?           @map("returned_by_id")
+  status            TransactionStatus @default(active)
+  purpose           String?
+  conditionOut      String?           @map("condition_out")
+  conditionIn       String?           @map("condition_in")
+  notes             String?
+  overdueDays       Int?              @default(0) @map("overdue_days")
+  penaltyAmount     Decimal?          @default(0) @map("penalty_amount") @db.Decimal(10, 2)
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  device            Device            @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  issuedBy          User              @relation("IssuedBy", fields: [issuedById], references: [id])
+  returnedBy        User?             @relation("ReturnedBy", fields: [returnedById], references: [id])
+  user              User              @relation("IssuedTo", fields: [userId], references: [id])
 
-  @@index([productId], map: "MaintenanceSchedule_productId_fkey")
-  @@index([templateId], map: "MaintenanceSchedule_templateId_fkey")
+  @@index([deviceId])
+  @@index([userId])
+  @@index([status])
+  @@index([issuedAt])
+  @@index([plannedReturnDate])
+  @@index([issuedById], map: "transactions_issued_by_id_fkey")
+  @@index([returnedById], map: "transactions_returned_by_id_fkey")
+  @@map("transactions")
 }
 
-model MaintenanceTask {
-  id              String               @id @default(uuid())
-  productId       String
-  scheduleId      String?
-  assignedToId    String?
-  status          TaskStatus           @default(PLANNED)
-  plannedDate     DateTime
-  dueDate         DateTime?
-  completedAt     DateTime?
-  usageAtCreation Float?
-  comment         String?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
-  assignedTo      User?                @relation(fields: [assignedToId], references: [id])
-  product         Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
-  schedule        MaintenanceSchedule? @relation(fields: [scheduleId], references: [id])
+model MaintenanceLog {
+  id          String    @id @default(cuid())
+  deviceId    String    @map("device_id")
+  type        String
+  date        DateTime  @default(now())
+  nextDate    DateTime? @map("next_date")
+  performedBy String?   @map("performed_by")
+  description String?
+  cost        Decimal?  @db.Decimal(10, 2)
+  documentUrl String?   @map("document_url")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  device      Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-  @@index([assignedToId], map: "MaintenanceTask_assignedToId_fkey")
-  @@index([productId], map: "MaintenanceTask_productId_fkey")
-  @@index([scheduleId], map: "MaintenanceTask_scheduleId_fkey")
-}
-
-model Notification {
-  id        String   @id @default(uuid())
-  userId    String
-  title     String
-  message   String
-  isRead    Boolean  @default(false)
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id])
-
-  @@index([userId], map: "Notification_userId_fkey")
+  @@index([deviceId])
+  @@index([date])
+  @@map("maintenance_logs")
 }
 
 model AuditLog {
-  id        String   @id @default(uuid())
-  entity    String
-  entityId  String
-  action    String
-  userId    String?
-  metadata  Json?
-  createdAt DateTime @default(now())
+  id          String     @id @default(cuid())
+  userId      String?    @map("user_id")
+  action      ActionType
+  entityType  String     @map("entity_type")
+  entityId    String     @map("entity_id")
+  oldValue    Json?      @map("old_value")
+  newValue    Json?      @map("new_value")
+  ipAddress   String?    @map("ip_address")
+  userAgent   String?    @map("user_agent")
+  description String?
+  createdAt   DateTime   @default(now()) @map("created_at")
+  deviceId    String?
+  device      Device?    @relation(fields: [deviceId], references: [id])
+  user        User?      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([createdAt])
+  @@index([deviceId], map: "audit_logs_deviceId_fkey")
+  @@map("audit_logs")
 }
 
-model Report {
-  id        String  @id @default(uuid())
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  type      String
   title     String
-  fileUrl   String
-  productId String
-  product   Product @relation(fields: [productId], references: [id])
+  message   String
+  isRead    Boolean   @default(false) @map("is_read")
+  readAt    DateTime? @map("read_at")
+  link      String?
+  metadata  Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([productId], map: "Report_productId_fkey")
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model Attachment {
+  id         String   @id @default(cuid())
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  fileName   String   @map("file_name")
+  fileUrl    String   @map("file_url")
+  fileType   String   @map("file_type")
+  fileSize   Int      @map("file_size")
+  uploadedBy String?  @map("uploaded_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+  device     Device   @relation(fields: [entityId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([entityId], map: "attachments_entity_id_fkey")
+  @@map("attachments")
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  parentId    String?    @map("parent_id")
+  icon        String?
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  parent      Category?  @relation("CategoryToCategory", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryToCategory")
+  devices     Device[]
+
+  @@index([parentId], map: "categories_parent_id_fkey")
+  @@map("categories")
+}
+
+model Location {
+  id           String     @id @default(cuid())
+  code         String     @unique
+  name         String
+  type         String
+  parentId     String?    @map("parent_id")
+  description  String?
+  capacity     Int?
+  currentCount Int        @default(0) @map("current_count")
+  isActive     Boolean    @default(true) @map("is_active")
+  metadata     Json?
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  devices      Device[]
+  parent       Location?  @relation("LocationToLocation", fields: [parentId], references: [id])
+  children     Location[] @relation("LocationToLocation")
+
+  @@index([parentId], map: "locations_parent_id_fkey")
+  @@map("locations")
+}
+
+model Reservation {
+  id        String   @id @default(cuid())
+  deviceId  String   @map("device_id")
+  userId    String   @map("user_id")
+  startDate DateTime @map("start_date")
+  endDate   DateTime @map("end_date")
+  status    String   @default("pending")
+  purpose   String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  device    Device   @relation(fields: [deviceId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([deviceId])
+  @@index([userId])
+  @@index([status])
+  @@map("reservations")
+}
+
+model NotificationSettings {
+  id                    String  @id @default(cuid())
+  userId                String  @unique @map("user_id")
+  emailNotifications    Boolean @default(true) @map("email_notifications")
+  pushNotifications     Boolean @default(true) @map("push_notifications")
+  deviceCheckout        Boolean @default(true) @map("device_checkout")
+  deviceCheckin         Boolean @default(true) @map("device_checkin")
+  deviceReservation     Boolean @default(true) @map("device_reservation")
+  calibrationReminder   Boolean @default(true) @map("calibration_reminder")
+  overdueReturn         Boolean @default(true) @map("overdue_return")
+  reminderDays          Int     @default(3) @map("reminder_days")
+  notificationFrequency String  @default("instant") @map("notification_frequency")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("notification_settings")
+}
+
+// Модель системных настроек
+model SystemSettings {
+  id                      String  @id @default(cuid())
+  systemName              String  @default("Система учёта приборов и устройств") @map("system_name")
+  companyName             String  @default("ООО 'Технологии'") @map("company_name")
+  currency                String  @default("RUB")
+  penaltyRate             Float   @default(1) @map("penalty_rate")
+  defaultLoanPeriod       Int     @default(14) @map("default_loan_period")
+  calibrationReminderDays Int     @default(30) @map("calibration_reminder_days")
+  sessionTimeout          Int     @default(60) @map("session_timeout")
+  maxLoginAttempts        Int     @default(5) @map("max_login_attempts")
+  requireStrongPassword   Boolean @default(true) @map("require_strong_password")
+  auditLogRetention       Int     @default(365) @map("audit_log_retention")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+// Модель бэкапов
+model Backup {
+  id        String   @id @default(cuid())
+  fileName  String   @map("file_name")
+  filePath  String   @map("file_path")
+  size      Int      @default(0)
+  status    String   @default("pending") // pending, completed, failed
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  createdByUser User @relation(fields: [createdBy], references: [id])
+
+  @@map("backups")
+}
+
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String   @unique @map("user_id")
+  subscription Json // Данные подписки в формате JSON
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("push_subscriptions")
+}
+
+enum DeviceStatus {
+  in_stock
+  issued
+  repair
+  written_off
+  reserved
+}
+
+enum TransactionStatus {
+  active
+  closed
+  overdue
 }
 
 enum UserRole {
-  ADMIN
-  ENGINEER
-  MANAGER
+  admin
+  storekeeper
+  engineer
+  viewer
 }
 
-enum ProductStatus {
-  ACTIVE
-  INACTIVE
-  DECOMMISSIONED
-}
-
-enum MaintenanceType {
-  PREVENTIVE
-  CORRECTIVE
-  INSPECTION
-}
-
-enum ScheduleType {
-  BY_TIME
-  BY_USAGE
-  COMBINED
-}
-
-enum TaskStatus {
-  PLANNED
-  IN_PROGRESS
-  COMPLETED
-  OVERDUE
-  CANCELLED
+enum ActionType {
+  device_created
+  device_updated
+  device_deleted
+  location_changed
+  status_changed
+  checked_out
+  checked_in
+  calibration_updated
+  user_created
+  user_updated
+  user_deleted
+  backup_created
+  backup_restored
+  backup_deleted
 }
